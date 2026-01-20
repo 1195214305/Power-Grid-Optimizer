@@ -27,15 +27,19 @@ export default async function handler(request) {
   try {
     const config = await request.json()
 
-    // 生成24小时负荷曲线（模拟真实负荷数据）
-    const loadCurve = [390, 382, 354, 340, 328, 409, 460, 460, 472, 511, 465, 458,
-                       442, 456, 457, 471, 475, 503, 512, 469, 445, 438, 410, 362]
+    // 从MATLAB代码 main.m 第30-32行提取的默认数据
+    // 用户可以通过config传入自定义数据，否则使用这些默认值
+    const DEFAULT_LOAD = [390, 382, 354, 340, 328, 409, 460, 460, 472, 511, 465, 458,
+                          442, 456, 457, 471, 475, 503, 512, 469, 445, 438, 410, 362]
+    const DEFAULT_WIND1 = [61, 60.5, 70, 63, 64, 102, 131, 165, 167, 182, 153, 179,
+                           182, 121, 99, 293, 272, 245, 210, 182, 145, 105, 96, 85]
+    const DEFAULT_WIND2 = [92, 150, 125, 162, 148, 132, 141, 96, 43, 19, 72, 96,
+                           49, 132, 141, 180, 165, 192, 148, 196, 143, 81, 21, 45]
 
-    // 生成风电出力曲线
-    const windCurve1 = [61, 60.5, 70, 63, 64, 102, 131, 165, 167, 182, 153, 179,
-                        182, 121, 99, 293, 272, 245, 210, 182, 145, 105, 96, 85]
-    const windCurve2 = [92, 150, 125, 162, 148, 132, 141, 96, 43, 19, 72, 96,
-                        49, 132, 141, 180, 165, 192, 148, 196, 143, 81, 21, 45]
+    // 使用用户提供的数据或默认值
+    const loadCurve = config.loadCurve || DEFAULT_LOAD
+    const windCurve1 = config.windCurve1 || DEFAULT_WIND1
+    const windCurve2 = config.windCurve2 || DEFAULT_WIND2
 
     // 执行优化算法
     const result = optimizeSchedule(config, loadCurve, windCurve1, windCurve2)
@@ -57,7 +61,15 @@ export default async function handler(request) {
 
 /**
  * 优化调度算法核心函数
- * 基于简化的线性规划模型
+ * 基于MATLAB代码 main.m 的优化模型
+ *
+ * 原始MATLAB使用YALMIP+Gurobi求解混合整数规划问题
+ * JavaScript版本使用启发式算法近似求解
+ *
+ * 参数来源：
+ * - 发电机组参数：main.m 第24-29行 mp矩阵
+ * - 储能参数：main.m 第12-17行
+ * - 负荷/风电数据：main.m 第30-32行
  */
 function optimizeSchedule(config, loadCurve, windCurve1, windCurve2) {
   const T = 24 // 时间段数
@@ -131,9 +143,12 @@ function optimizeSchedule(config, loadCurve, windCurve1, windCurve2) {
     // 需求响应
     const drAmount = remainingLoad > 0 ? Math.min(remainingLoad, load * 0.05) : 0
 
-    // 成本计算
+    // 成本计算（参数来自MATLAB代码）
+    // 储能成本：main.m 第334行 fess公式
     const storageCost = Math.abs(storageOutput) * 0.53 + 0.12
+    // 弃风成本：main.m 第335行 fdg公式中的5.2系数
     const windCost = windCurtailed * 5.2
+    // 需求响应成本：main.m 第23行 Cb=125
     const drCost = drAmount * config.demandResponse.cost_idr_b
 
     totalGenCost += genCost
